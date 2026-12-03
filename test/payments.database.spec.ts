@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentRecords } from '../src/payments/payment-records.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { postPayment, startApp, type TestApp } from './support/app.js';
+import { getPayment, postPayment, startApp, type TestApp } from './support/app.js';
 import {
   ControlledGateway,
   createdOutcome,
@@ -117,7 +117,7 @@ describe.skipIf(!url)('payments against real PostgreSQL', () => {
 
     gateway = new ControlledGateway();
     const base = await boot();
-    const read = await fetch(`${base}/api/v1/payments/${created.id}`);
+    const read = await getPayment(base, created.id);
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(created);
 

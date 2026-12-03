@@ -36,6 +36,8 @@ services:
       PORT: '3000'
       # Runtime only: never passed to the build or the migrate service.
       JUNTOS_GATEWAY_TOKEN: ${JUNTOS_GATEWAY_TOKEN:-}
+      # Operator credential for the payment routes; separate from the gateway token.
+      PAYMENTS_API_TOKEN: ${PAYMENTS_API_TOKEN:-}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'
     depends_on:

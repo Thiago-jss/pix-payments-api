@@ -10,10 +10,12 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -23,8 +25,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiPayloadTooLargeResponse,
   ApiServiceUnavailableResponse,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
@@ -36,6 +40,7 @@ import {
   PaymentResponseDto,
   toPaymentResponse,
 } from './payment.dto.js';
+import { BEARER_CHALLENGE, OPERATOR_SECURITY, PaymentsAuthGuard } from './payments-auth.guard.js';
 import { PaymentsService } from './payments.service.js';
 
 // Fictitious examples only.
@@ -56,8 +61,25 @@ const error = (statusCode: number, err: string, message: string) => ({
   type: ErrorResponseDto,
   example: { statusCode, message, error: err },
 });
+const unauthorized = {
+  description:
+    'Missing, malformed, repeated or incorrect operator credentials. Checked before the ' +
+    'route\'s own validation, so nothing is read, reserved or sent.',
+  headers: {
+    'WWW-Authenticate': {
+      description: 'Bearer challenge',
+      schema: { type: 'string', example: BEARER_CHALLENGE },
+    },
+  },
+  ...error(401, 'Unauthorized', 'Missing or invalid credentials'),
+};
+const AUTH_UNAVAILABLE =
+  'Payment operations unavailable because operator authorization is not configured ' +
+  '(answered with or without credentials). ';
 
 @ApiTags('payments')
+@ApiBearerAuth(OPERATOR_SECURITY)
+@UseGuards(PaymentsAuthGuard)
 @Controller('payments')
 export class PaymentsController {
   constructor(private readonly payments: PaymentsService) {}
@@ -100,8 +122,17 @@ export class PaymentsController {
   })
   @ApiBadRequestResponse({
     description:
-      'Non-JSON or malformed body, extra properties, or missing/invalid Idempotency-Key',
+      'Non-JSON or malformed body, extra properties, or missing/invalid Idempotency-Key. ' +
+      'Malformed JSON is rejected by the body parser before the operator credentials are ' +
+      'checked, with the fixed message "Malformed JSON request body".',
     ...error(400, 'Bad Request', 'Body must contain only productId'),
+  })
+  @ApiUnauthorizedResponse(unauthorized)
+  @ApiPayloadTooLargeResponse({
+    description:
+      'Body larger than 100 kB. Rejected by the body parser, before the operator credentials ' +
+      'are checked.',
+    ...error(413, 'Payload Too Large', 'Request body is too large'),
   })
   @ApiNotFoundResponse({
     description: 'Unknown product on a new key',
@@ -119,7 +150,8 @@ export class PaymentsController {
   })
   @ApiServiceUnavailableResponse({
     description:
-      'Payment creation not configured, or storage did not acknowledge a write. ' +
+      AUTH_UNAVAILABLE +
+      'Otherwise: payment creation not configured, or storage did not acknowledge a write. ' +
       'Nothing is resent automatically.',
     ...error(503, 'Service Unavailable', 'Payment creation is temporarily unavailable'),
   })
@@ -166,12 +198,13 @@ export class PaymentsController {
     description: 'ID is not a UUID',
     ...error(400, 'Bad Request', 'Validation failed (uuid is expected)'),
   })
+  @ApiUnauthorizedResponse(unauthorized)
   @ApiNotFoundResponse({
     description: 'No payment with this ID',
     ...error(404, 'Not Found', 'Payment not found'),
   })
   @ApiServiceUnavailableResponse({
-    description: 'Storage unavailable',
+    description: AUTH_UNAVAILABLE + 'Otherwise: storage unavailable.',
     ...error(503, 'Service Unavailable', 'Payment storage is temporarily unavailable'),
   })
   async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<PaymentResponseDto> {

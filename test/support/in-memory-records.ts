@@ -18,8 +18,11 @@ export class InMemoryRecords {
   readonly rows: Row[] = [];
   failOn = new Set<keyof InMemoryRecords>();
   reserveCalls = 0;
+  /** Every store method entered, in order, whether or not it then fails. */
+  readonly calls: string[] = [];
 
   private guard(step: keyof InMemoryRecords) {
+    this.calls.push(String(step));
     if (this.failOn.has(step)) throw new Error(`simulated ${String(step)} failure`);
   }
 

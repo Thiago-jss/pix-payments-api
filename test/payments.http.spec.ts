@@ -2,7 +2,14 @@ import { request as httpRequest } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlledGateway } from './support/controlled-gateway.js';
 import { InMemoryRecords } from './support/in-memory-records.js';
-import { KEY, postPayment, startApp, type TestApp } from './support/app.js';
+import {
+  authHeaders,
+  getPayment,
+  KEY,
+  postPayment,
+  startApp,
+  type TestApp,
+} from './support/app.js';
 
 const ID_PATTERN = /^[0-9a-f-]{36}$/;
 const BODY = { productId: 'digital-guide' };
@@ -103,7 +110,11 @@ describe('POST /api/v1/payments input validation', () => {
           port: url.port,
           path: '/api/v1/payments',
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'idempotency-key': ['a-1', 'a-2'] },
+          headers: {
+            ...authHeaders(),
+            'content-type': 'application/json',
+            'idempotency-key': ['a-1', 'a-2'],
+          },
         },
         (res) => {
           res.resume();
@@ -148,14 +159,14 @@ describe('POST /api/v1/payments creation', () => {
     const url = await start();
     const response = await fetch(`${url}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'idempotency-key': key },
+      headers: { ...authHeaders(), 'content-type': 'application/json', 'idempotency-key': key },
       body: JSON.stringify(BODY),
     });
     expect(response.status).toBe(201);
     const created = await response.json();
     const location = response.headers.get('location');
     expect(location).toBe(`/api/v1/payments/${created.id}`);
-    const read = await fetch(`${url}${location}`);
+    const read = await fetch(`${url}${location}`, { headers: authHeaders() });
     expect(read.status).toBe(200);
     expect((await read.json()).id).toBe(created.id);
   });
@@ -295,7 +306,7 @@ describe('GET /api/v1/payments/:id', () => {
   it('returns 200 with the saved representation and never calls the gateway', async () => {
     const seeded = records.seed({ idempotencyKey: KEY, status: 'UNKNOWN' });
     const url = await start();
-    const response = await fetch(`${url}/api/v1/payments/${seeded.id}`);
+    const response = await getPayment(url, seeded.id);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       id: seeded.id,
@@ -313,15 +324,15 @@ describe('GET /api/v1/payments/:id', () => {
 
   it('returns 400 for an invalid UUID and 404 for a missing one', async () => {
     const url = await start();
-    expect((await fetch(`${url}/api/v1/payments/not-a-uuid`)).status).toBe(400);
-    const missing = await fetch(`${url}/api/v1/payments/9b2f4c1e-7a3d-4e8b-9c0a-1d2e3f4a5b6c`);
+    expect((await getPayment(url, 'not-a-uuid')).status).toBe(400);
+    const missing = await getPayment(url, '9b2f4c1e-7a3d-4e8b-9c0a-1d2e3f4a5b6c');
     expect(missing.status).toBe(404);
   });
 
   it('returns a sanitized 503 when the database read fails', async () => {
     records.failOn.add('findById');
     const url = await start();
-    const response = await fetch(`${url}/api/v1/payments/9b2f4c1e-7a3d-4e8b-9c0a-1d2e3f4a5b6c`);
+    const response = await getPayment(url, '9b2f4c1e-7a3d-4e8b-9c0a-1d2e3f4a5b6c');
     expect(response.status).toBe(503);
     expectSanitized(await response.text());
   });
@@ -337,7 +348,7 @@ describe('production composition without a token', () => {
 
     expect((await postPayment(url, BODY)).status).toBe(503);
     expect((await postPayment(url, BODY, 'old-key')).status).toBe(200);
-    expect((await fetch(`${url}/api/v1/payments/${seeded.id}`)).status).toBe(200);
+    expect((await getPayment(url, seeded.id)).status).toBe(200);
     expect((await fetch(`${url}/api/v1/health`)).status).toBe(200);
     expect((await fetch(`${url}/docs`)).status).toBe(200);
     expect(records.reserveCalls).toBe(0);
@@ -359,7 +370,7 @@ describe('OpenAPI', () => {
     ]);
     const post = spec.paths['/api/v1/payments'].post;
     expect(Object.keys(post.responses).sort()).toEqual(
-      ['200', '201', '400', '404', '409', '502', '503', '504'],
+      ['200', '201', '400', '401', '404', '409', '413', '502', '503', '504'],
     );
     expect(post.parameters).toContainEqual(
       expect.objectContaining({ in: 'header', name: 'Idempotency-Key', required: true }),
@@ -367,7 +378,7 @@ describe('OpenAPI', () => {
     expect(post.responses['201'].headers.Location).toBeDefined();
     expect(JSON.stringify(post.responses['200'])).toContain('UNKNOWN');
     const get = spec.paths['/api/v1/payments/{id}'].get;
-    expect(Object.keys(get.responses).sort()).toEqual(['200', '400', '404', '503']);
+    expect(Object.keys(get.responses).sort()).toEqual(['200', '400', '401', '404', '503']);
     const schema = spec.components.schemas.PaymentResponse;
     expect(Object.keys(schema.properties).sort()).toEqual(
       ['amountCents', 'createdAt', 'currency', 'id', 'pixCode', 'productId', 'simulated', 'status', 'updatedAt'],
