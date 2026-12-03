@@ -6,6 +6,7 @@ Este índice acompanha a evolução da API de pagamentos Pix. Cada registro expl
 | --- | --- | --- |
 | 0 — Validação do provedor | [Sandbox do Juntos Se Faz](00-validacao-sandbox.md) | Acesso e criação de Pix simulado demonstrados no Thunder Client |
 | 1 — Fundação | [API versionada, banco e Swagger](01-fundacao-api.md) | Fundação exercitada no Compose isolado, com migração e testes |
+| 2 — Pagamentos Pix | [Criação, consulta e idempotência](02-pagamentos-pix.md) | Pix criado no staging pelo Swagger; mesmo registro consultado após reiniciar a API |
 
 ## Como registrar as próximas fases
 

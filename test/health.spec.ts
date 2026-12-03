@@ -40,7 +40,7 @@ describe('GET /api/v1/health', () => {
   it('documents both responses in OpenAPI and serves Swagger UI', async () => {
     const url = await start(async () => true);
     const spec = await (await fetch(`${url}/docs-json`)).json();
-    expect(Object.keys(spec.paths)).toEqual(['/api/v1/health']);
+    expect(Object.keys(spec.paths)).toContain('/api/v1/health');
     expect(Object.keys(spec.paths['/api/v1/health'].get.responses).sort()).toEqual([
       '200',
       '503',
