@@ -29,6 +29,7 @@ import {
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
@@ -133,6 +134,12 @@ export class PaymentsController {
       'Body larger than 100 kB. Rejected by the body parser, before the operator credentials ' +
       'are checked.',
     ...error(413, 'Payload Too Large', 'Request body is too large'),
+  })
+  @ApiUnsupportedMediaTypeResponse({
+    description:
+      'JSON body with an unsupported charset or Content-Encoding. Rejected by the body parser, ' +
+      'before the operator credentials are checked.',
+    ...error(415, 'Unsupported Media Type', 'Unsupported Media Type'),
   })
   @ApiNotFoundResponse({
     description: 'Unknown product on a new key',

@@ -370,7 +370,7 @@ describe('OpenAPI', () => {
     ]);
     const post = spec.paths['/api/v1/payments'].post;
     expect(Object.keys(post.responses).sort()).toEqual(
-      ['200', '201', '400', '401', '404', '409', '413', '502', '503', '504'],
+      ['200', '201', '400', '401', '404', '409', '413', '415', '502', '503', '504'],
     );
     expect(post.parameters).toContainEqual(
       expect.objectContaining({ in: 'header', name: 'Idempotency-Key', required: true }),
