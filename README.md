@@ -145,6 +145,12 @@ npm run build
 docker stop pix-test-db
 ```
 
+## Integração contínua
+
+O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda no GitHub Actions em pull requests para `main` e em pushes para `main`, com permissões somente de leitura, sem segredos e sem deploy. Ele sobe um PostgreSQL 17 descartável com credenciais fictícias e executa: `npm ci`, `prisma migrate deploy`, `npm run typecheck`, `npm run lint`, `npm test` e o build Docker dos alvos `api` e `migrate`. A etapa de testes falha se qualquer teste for pulado, para que os testes com PostgreSQL real não deixem de rodar em silêncio.
+
+Para rodar localmente, siga a seção [Testes](#testes) e depois `docker build --target api .` e `docker build --target migrate .`. A API continua sendo executada localmente com `docker compose up --build -d`; não há hospedagem nem CD.
+
 ## Tamanho da imagem da API
 
 O estágio `api` instala só as dependências de produção com `npm ci --omit=dev --omit=optional`. Só `--omit=dev` mantém o Prisma CLI e o TypeScript: `@prisma/client` e `@nestjs/swagger` os declaram como *peers* opcionais, e o npm os marca como `devOptional` no lockfile. `--omit=optional` os remove, e nesta versão o único pacote de produção que sai junto é o `pg-cloudflare`, usado pelo `pg` só em Cloudflare Workers. O estágio `migrate` não muda e segue com o Prisma CLI.
