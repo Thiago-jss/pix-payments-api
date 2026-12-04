@@ -145,6 +145,26 @@ npm run build
 docker stop pix-test-db
 ```
 
+## Tamanho da imagem da API
+
+O estágio `api` instala só as dependências de produção com `npm ci --omit=dev --omit=optional`. Só `--omit=dev` mantém o Prisma CLI e o TypeScript: `@prisma/client` e `@nestjs/swagger` os declaram como *peers* opcionais, e o npm os marca como `devOptional` no lockfile. `--omit=optional` os remove, e nesta versão o único pacote de produção que sai junto é o `pg-cloudflare`, usado pelo `pg` só em Cloudflare Workers. O estágio `migrate` não muda e segue com o Prisma CLI.
+
+A opção `--omit=optional` vale para toda a árvore de dependências da API. Se uma mudança de dependências tornar necessário um pacote opcional em tempo de execução, reavalie essa opção e valide a imagem final com o Compose.
+
+Medição local (amd64, Docker 29.10.1 com o builder clássico, mesma base `node:24.19.0-bookworm-slim` e mesmo builder nas duas medições):
+
+| Imagem `api` | Bytes |
+| --- | --- |
+| Antes (`2203ed6`) | 625.202.514 |
+| Depois | 347.387.248 |
+
+Redução de 277.815.266 bytes (44,4%). Para reproduzir, em cada versão do `Dockerfile`:
+
+```bash
+docker build --no-cache --target api -t pix-api:size .
+docker image inspect pix-api:size --format '{{.Size}}'
+```
+
 ## Limitações
 
 - Cria cobranças simuladas; não confirma pagamento nem liquidação, e não recebe webhooks.
