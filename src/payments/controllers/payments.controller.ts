@@ -40,9 +40,9 @@ import {
   parseIdempotencyKey,
   PaymentResponseDto,
   toPaymentResponse,
-} from './payment.dto.js';
-import { BEARER_CHALLENGE, OPERATOR_SECURITY, PaymentsAuthGuard } from './payments-auth.guard.js';
-import { PaymentsService } from './payments.service.js';
+} from '../dtos/payment.dto.js';
+import { BEARER_CHALLENGE, OPERATOR_SECURITY, PaymentsAuthGuard } from '../guards/payments-auth.guard.js';
+import { PaymentsService } from '../services/payments.service.js';
 
 // Fictitious examples only.
 const EXAMPLE_ID = '6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f';

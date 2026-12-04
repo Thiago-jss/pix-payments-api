@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type {
   CreatedOutcome,
   PaymentRecord,
+  PaymentRepository,
   Reservation,
-} from '../../src/payments/payment-records.js';
+} from '../../src/payments/ports/payment-repository.port.js';
 
 type Row = PaymentRecord & { idempotencyKey: string; providerPaymentId: string | null };
 
@@ -13,8 +14,8 @@ const publicView = ({ idempotencyKey, providerPaymentId, ...record }: Row) => {
   return { ...record };
 };
 
-/** Mirrors PaymentRecords' contract without a database; any step can be made to fail. */
-export class InMemoryRecords {
+/** The PaymentRepository contract without a database; any step can be made to fail. */
+export class InMemoryRecords implements PaymentRepository {
   readonly rows: Row[] = [];
   failOn = new Set<keyof InMemoryRecords>();
   reserveCalls = 0;

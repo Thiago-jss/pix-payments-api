@@ -2,7 +2,7 @@ import type {
   CreatePixRequest,
   GatewayOutcome,
   PaymentGateway,
-} from '../../src/payments/payment-gateway.port.js';
+} from '../../src/payments/ports/payment-gateway.port.js';
 
 /** Synthetic provider ID derived from the local reference. */
 export const providerIdFor = (reference: string) =>

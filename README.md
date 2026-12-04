@@ -104,13 +104,18 @@ Depois de um `502`, um `504` ou uma resposta perdida, repita com a **mesma** cha
 
 Node.js 24, TypeScript, NestJS 12, Prisma 7, PostgreSQL 17, Swagger/OpenAPI, Vitest e Docker Compose.
 
+O módulo de pagamentos fica em `src/payments`:
+
 | Parte | Responsabilidade |
 | --- | --- |
-| [`payments.controller.ts`](src/payments/payments.controller.ts) | Contrato HTTP, validação e documentação OpenAPI |
-| [`payments-auth.guard.ts`](src/payments/payments-auth.guard.ts) | Credencial do operador |
-| [`payments.service.ts`](src/payments/payments.service.ts) | Fluxo de criação, idempotência e estados |
-| [`payment-records.ts`](src/payments/payment-records.ts) | Reserva e gravação no PostgreSQL |
-| [`juntos-se-faz.gateway.ts`](src/payments/juntos-se-faz.gateway.ts) | Chamada ao staging e validação da resposta |
+| [`payments.module.ts`](src/payments/payments.module.ts) | Composição: liga cada contrato à sua implementação |
+| [`controllers/`](src/payments/controllers/payments.controller.ts) | Rotas HTTP e documentação OpenAPI |
+| [`dtos/`](src/payments/dtos/payment.dto.ts) | Validação da entrada e formato da resposta |
+| [`guards/`](src/payments/guards/payments-auth.guard.ts) | Credencial do operador |
+| [`services/`](src/payments/services/payments.service.ts) | Fluxo de criação, idempotência, estados e catálogo |
+| [`ports/`](src/payments/ports/payment-repository.port.ts) | Contratos de persistência e do gateway, usados pelo serviço |
+| [`repositories/`](src/payments/repositories/prisma-payment.repository.ts) | Reserva e gravação no PostgreSQL com Prisma |
+| [`gateways/`](src/payments/gateways/juntos-se-faz.gateway.ts) | Chamada ao staging e validação da resposta |
 
 As decisões de projeto, com alternativas e evidências, estão em [docs/fases/index.md](docs/fases/index.md).
 

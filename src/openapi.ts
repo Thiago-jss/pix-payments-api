@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { OPERATOR_SECURITY } from './payments/payments-auth.guard.js';
+import { OPERATOR_SECURITY } from './payments/guards/payments-auth.guard.js';
 
 export function setupOpenApi(app: INestApplication): void {
   const config = new DocumentBuilder()

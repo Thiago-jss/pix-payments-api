@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import {
   JuntosSeFazGateway,
   type HttpTransport,
-} from '../src/payments/juntos-se-faz.gateway.js';
+} from '../src/payments/gateways/juntos-se-faz.gateway.js';
 
 const FIXED_TARGET = 'https://www.juntosefaz.com.br/gateway/api/v1/payments';
 const TOKEN = 'synthetic-test-token_0000';

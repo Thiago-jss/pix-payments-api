@@ -3,7 +3,7 @@ import type {
   CreatePixRequest,
   GatewayOutcome,
   PaymentGateway,
-} from './payment-gateway.port.js';
+} from '../ports/payment-gateway.port.js';
 
 export type HttpTransport = (url: string, init: RequestInit) => Promise<Response>;
 

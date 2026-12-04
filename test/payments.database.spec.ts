@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PaymentRecords } from '../src/payments/payment-records.js';
+import { PrismaPaymentRepository } from '../src/payments/repositories/prisma-payment.repository.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { getPayment, postPayment, startApp, type TestApp } from './support/app.js';
 import {
@@ -203,7 +203,7 @@ describe.skipIf(!url)('payments against real PostgreSQL', () => {
     expect(gateway.calls).toHaveLength(1);
   });
 
-  describe('PaymentRecords', () => {
+  describe('PrismaPaymentRepository', () => {
     const reservation = (idempotencyKey: string) => ({
       idempotencyKey,
       productId: 'digital-guide',
@@ -212,7 +212,7 @@ describe.skipIf(!url)('payments against real PostgreSQL', () => {
     });
 
     it('reserves a key once, scoped to that key', async () => {
-      const records = new PaymentRecords(db);
+      const records = new PrismaPaymentRepository(db);
       const key = ownKey('reserve');
       const reserved = await records.reserve(reservation(key));
       expect(reserved).toMatchObject({ status: 'CREATING', pixCode: null, amountCents: 3990 });
@@ -223,7 +223,7 @@ describe.skipIf(!url)('payments against real PostgreSQL', () => {
     });
 
     it('transitions only from CREATING and never overwrites a recorded outcome', async () => {
-      const records = new PaymentRecords(db);
+      const records = new PrismaPaymentRepository(db);
       const { id } = (await records.reserve(reservation(ownKey('transition'))))!;
       const providerPaymentId = `payments_${randomBytes(8).toString('hex')}`;
       const created = await records.recordCreated(id, {

@@ -4,8 +4,11 @@ import { Test } from '@nestjs/testing';
 import { vi } from 'vitest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
-import { PAYMENT_GATEWAY, type PaymentGateway } from '../../src/payments/payment-gateway.port.js';
-import { PaymentRecords } from '../../src/payments/payment-records.js';
+import { PAYMENT_GATEWAY, type PaymentGateway } from '../../src/payments/ports/payment-gateway.port.js';
+import {
+  PAYMENT_REPOSITORY,
+  type PaymentRepository,
+} from '../../src/payments/ports/payment-repository.port.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 
 export interface TestApp {
@@ -23,7 +26,7 @@ export const OPERATOR_TOKEN = randomBytes(32).toString('hex');
  */
 export async function startApp(seams: {
   gateway?: PaymentGateway;
-  records?: unknown;
+  records?: PaymentRepository;
   prisma?: unknown;
   operatorToken?: string | null;
   logger?: LoggerService;
@@ -32,7 +35,7 @@ export async function startApp(seams: {
   vi.stubEnv('PAYMENTS_API_TOKEN', token ?? undefined);
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (seams.prisma) builder = builder.overrideProvider(PrismaService).useValue(seams.prisma);
-  if (seams.records) builder = builder.overrideProvider(PaymentRecords).useValue(seams.records);
+  if (seams.records) builder = builder.overrideProvider(PAYMENT_REPOSITORY).useValue(seams.records);
   if (seams.gateway) builder = builder.overrideProvider(PAYMENT_GATEWAY).useValue(seams.gateway);
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ logger: seams.logger ?? false });

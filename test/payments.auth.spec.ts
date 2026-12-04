@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   JuntosSeFazGateway,
   type HttpTransport,
-} from '../src/payments/juntos-se-faz.gateway.js';
+} from '../src/payments/gateways/juntos-se-faz.gateway.js';
 import { ControlledGateway } from './support/controlled-gateway.js';
 import { InMemoryRecords } from './support/in-memory-records.js';
 import {

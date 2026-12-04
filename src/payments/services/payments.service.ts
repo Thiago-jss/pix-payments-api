@@ -13,8 +13,12 @@ import {
   PAYMENT_GATEWAY,
   type GatewayOutcome,
   type PaymentGateway,
-} from './payment-gateway.port.js';
-import { PaymentRecords, type PaymentRecord } from './payment-records.js';
+} from '../ports/payment-gateway.port.js';
+import {
+  PAYMENT_REPOSITORY,
+  type PaymentRecord,
+  type PaymentRepository,
+} from '../ports/payment-repository.port.js';
 
 export type CreateResult =
   /** A fresh, validated provider outcome was durably recorded. */
@@ -34,7 +38,7 @@ export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
 
   constructor(
-    private readonly records: PaymentRecords,
+    @Inject(PAYMENT_REPOSITORY) private readonly records: PaymentRepository,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
   ) {}
 

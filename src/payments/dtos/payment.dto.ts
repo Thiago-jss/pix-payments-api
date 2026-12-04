@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { ApiProperty, ApiSchema } from '@nestjs/swagger';
-import type { PaymentRecord } from './payment-records.js';
+import type { PaymentRecord } from '../ports/payment-repository.port.js';
 
 const PRODUCT_ID_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 const PRODUCT_ID_MAX = 64;

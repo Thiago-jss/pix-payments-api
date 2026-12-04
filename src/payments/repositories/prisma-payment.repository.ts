@@ -1,33 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
-import type { PaymentStatus } from '../generated/prisma/enums.js';
-import { PrismaService } from '../prisma/prisma.service.js';
-import type { CreatedStatus } from './payment-gateway.port.js';
-
-/** What the API may read back: no idempotency key, no provider ID. */
-export interface PaymentRecord {
-  id: string;
-  productId: string;
-  amountCents: number;
-  currency: string;
-  status: PaymentStatus;
-  pixCode: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface Reservation {
-  idempotencyKey: string;
-  productId: string;
-  amountCents: number;
-  currency: 'BRL';
-}
-
-export interface CreatedOutcome {
-  providerPaymentId: string;
-  status: CreatedStatus;
-  pixCode: string;
-}
+import { Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import type {
+  CreatedOutcome,
+  PaymentRecord,
+  PaymentRepository,
+  Reservation,
+} from '../ports/payment-repository.port.js';
 
 const SELECT = {
   id: true,
@@ -46,13 +25,11 @@ const RETURNING = Prisma.sql`
     created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 /**
- * Persistence for the create/read use case. Every write is one autocommit
- * statement, so no transaction or lock outlives it. A thrown error means the
- * write was not acknowledged, not that it failed: a timed-out statement may
- * still have committed.
+ * Every write is one autocommit statement, so no transaction or lock outlives
+ * it. A timed-out statement throws but may still have committed.
  */
 @Injectable()
-export class PaymentRecords {
+export class PrismaPaymentRepository implements PaymentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findById(id: string): Promise<PaymentRecord | null> {

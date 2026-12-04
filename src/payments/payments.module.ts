@@ -1,20 +1,21 @@
 import { Logger, Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module.js';
-import { JuntosSeFazGateway } from './juntos-se-faz.gateway.js';
-import { loadOperatorCredential, OPERATOR_CREDENTIAL } from './operator-credential.js';
-import { PAYMENT_GATEWAY } from './payment-gateway.port.js';
-import { PaymentRecords } from './payment-records.js';
-import { PaymentsAuthGuard } from './payments-auth.guard.js';
-import { PaymentsController } from './payments.controller.js';
-import { PaymentsService } from './payments.service.js';
+import { PaymentsController } from './controllers/payments.controller.js';
+import { JuntosSeFazGateway } from './gateways/juntos-se-faz.gateway.js';
+import { loadOperatorCredential, OPERATOR_CREDENTIAL } from './guards/operator-credential.js';
+import { PaymentsAuthGuard } from './guards/payments-auth.guard.js';
+import { PAYMENT_GATEWAY } from './ports/payment-gateway.port.js';
+import { PAYMENT_REPOSITORY } from './ports/payment-repository.port.js';
+import { PrismaPaymentRepository } from './repositories/prisma-payment.repository.js';
+import { PaymentsService } from './services/payments.service.js';
 
 @Module({
   imports: [PrismaModule],
   controllers: [PaymentsController],
   providers: [
     PaymentsService,
-    PaymentRecords,
     PaymentsAuthGuard,
+    { provide: PAYMENT_REPOSITORY, useClass: PrismaPaymentRepository },
     {
       provide: PAYMENT_GATEWAY,
       // A missing or malformed token does not block startup; new payments fail closed.

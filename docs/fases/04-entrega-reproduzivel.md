@@ -2,7 +2,7 @@
 
 ## O que foi feito
 
-O [README](../../README.md) passou a reunir instalação via Compose, configuração do banco e das duas credenciais, roteiro no Swagger, execução dos testes, limites do sandbox e declaração de uso de IA. A [documentação do POST](../../src/payments/payments.controller.ts) passou a listar o `415` que o parser já devolvia; uma [asserção sobre o OpenAPI](../../test/payments.http.spec.ts) protege esse contrato. O comportamento dos pagamentos e o schema não mudaram.
+O [README](../../README.md) passou a reunir instalação via Compose, configuração do banco e das duas credenciais, roteiro no Swagger, execução dos testes, limites do sandbox e declaração de uso de IA. A [documentação do POST](../../src/payments/controllers/payments.controller.ts) passou a listar o `415` que o parser já devolvia; uma [asserção sobre o OpenAPI](../../test/payments.http.spec.ts) protege esse contrato. O comportamento dos pagamentos e o schema não mudaram.
 
 ## Por que fizemos
 
