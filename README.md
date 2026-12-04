@@ -1,23 +1,26 @@
 # Pix Payments API
 
-API HTTP para uma pequena loja de produtos digitais **criar e consultar cobranças Pix simuladas**. A criação passa pelo ambiente de staging do [Juntos Se Faz](https://www.juntosefaz.com.br/gateway); a consulta lê o registro gravado no PostgreSQL da própria API.
+API de uma loja de produtos digitais que cria cobranças **Pix simuladas** no staging do [Juntos Se Faz](https://www.juntosefaz.com.br/gateway) e guarda o histórico no PostgreSQL. O catálogo tem um produto: `digital-guide`, de R$ 39,90. O cliente informa o produto, não o preço. Nenhum dos códigos Pix gerados pode ser pago.
 
-> **Escopo:** demonstração local, de um único comerciante, em sandbox. Não é um serviço de pagamentos hospedado nem pronto para produção, e nenhum Pix gerado aqui pode ser pago. Não há API hospedada.
+O caso que guia o projeto: **se a resposta de um POST se perder, como tentar de novo sem enviar outra cobrança?** A API reserva uma chave no banco antes de falar com o gateway. No Swagger, você pode repetir o POST e encontrar o mesmo pagamento no histórico.
 
-## Início rápido
+[Rodar localmente](#rodar-localmente) · [Testar no Swagger](#testar-no-swagger) · [Decisões de projeto](#decisões-de-projeto) · [Testes](#testes)
+
+## Rodar localmente
 
 Requisitos: Docker com Compose v2 e `openssl`. **Não é preciso ter Node instalado** para subir a API.
 
-1. Na raiz do repositório, crie o seu `.env` e gere o token de operador:
+1. Na raiz do repositório, crie o `.env` se ainda não existir e gere o token de operador:
 
    ```bash
-   cp .env.example .env
+   test -f .env || cp .env.example .env
+   chmod 600 .env
    openssl rand -hex 32
    ```
 
 2. Edite o `.env`:
    - `PAYMENTS_API_TOKEN`: cole o valor gerado acima.
-   - `JUNTOS_GATEWAY_TOKEN`: cole o seu token de staging do Juntos Se Faz. Para obtê-lo, crie uma conta no [gateway](https://www.juntosefaz.com.br/gateway) e ative o acesso. Sem ele, deixe vazio: health e Swagger funcionam, mas criar um pagamento novo responde `503`.
+   - `JUNTOS_GATEWAY_TOKEN`: cole seu token de staging do [Juntos Se Faz](https://www.juntosefaz.com.br/gateway) para criar um Pix simulado. **Sem token do provedor?** Deixe vazio e siga o teste de consulta no Swagger abaixo.
    - `API_PORT`: se a porta 3000 estiver ocupada, escolha outra livre, por exemplo `3001`.
 
 3. Suba tudo e confira o health (ajuste a porta se você mudou `API_PORT`):
@@ -29,19 +32,19 @@ Requisitos: Docker com Compose v2 e `openssl`. **Não é preciso ter Node instal
 
    Resposta esperada: `{"status":"ok"}`. O `curl` pode mostrar um erro de conexão antes dela, enquanto a API inicia.
 
-4. Abra o Swagger UI em **<http://127.0.0.1:3000/docs>**.
+4. Abra o [Swagger UI](http://127.0.0.1:3000/docs). A especificação OpenAPI está em [`/docs-json`](http://127.0.0.1:3000/docs-json).
 
 As migrações são automáticas: o serviço `migrate` aplica `prisma migrate deploy` depois que o banco fica saudável, e a API só inicia se ele terminar com sucesso.
 
 ### Mudou o `.env` depois de subir?
 
-Recrie só a API. O banco continua rodando, e os dados ficam no volume:
+Se mudou só os tokens e o banco já está rodando, recrie a API para ela carregar os novos valores:
 
 ```bash
 docker compose up -d --no-deps --force-recreate api
 ```
 
-Para encerrar, use `docker compose down`, que preserva os dados. `docker compose down -v` **apaga o volume do banco**. Defina as variáveis `POSTGRES_*` antes da primeira subida: depois que o volume existe, mudá-las no `.env` não altera o banco.
+Se a stack estiver parada ou se você mudou a porta, use o comando de subida normal. Para encerrar, `docker compose down` preserva os dados; `docker compose down -v` **apaga o volume do banco**. Alterar `POSTGRES_*` no `.env` não troca as credenciais de um banco já inicializado.
 
 ## Variáveis de ambiente
 
@@ -54,29 +57,24 @@ Para encerrar, use `docker compose down`, que preserva os dados. `docker compose
 
 Os dois tokens são independentes e não podem ter o mesmo valor. O `.env` é ignorado pelo Git e fica fora da imagem Docker: **nunca versione esses valores**. Variáveis com o mesmo nome exportadas no seu shell têm precedência sobre o `.env`.
 
-## Roteiro no Swagger
+## Testar no Swagger
 
-O passo 2 precisa dos dois tokens configurados e faz uma chamada ao staging.
+**Sem conta no gateway:** execute `GET /api/v1/payments` sem autorização para ver `401`. Depois clique em **Authorize**, cole apenas o valor de `PAYMENTS_API_TOKEN`, **sem o prefixo `Bearer`**, e repita. Em um banco novo, o resultado é `200` com `{"items":[],"nextCursor":null}`. Sem o token do gateway, um POST autorizado com produto válido e chave nova devolve `503`; consultas e replays de registros existentes continuam disponíveis.
 
-1. **Autorize.** Clique em **Authorize** e cole apenas o valor de `PAYMENTS_API_TOKEN`, **sem o prefixo `Bearer`**. A autorização some ao recarregar a página.
+**Com o staging configurado:** autorize com o token de operador e siga o fluxo abaixo.
 
-2. **Crie um pagamento.** Em `POST /api/v1/payments`, clique em **Try it out**, troque o `Idempotency-Key` de exemplo por um valor inédito (por exemplo, `avaliacao-001`) e envie:
+1. **Crie um pagamento.** Em `POST /api/v1/payments`, clique em **Try it out**, escolha uma `Idempotency-Key` inédita no seu banco (por exemplo, `avaliacao-001`) e envie:
 
    ```json
    { "productId": "digital-guide" }
    ```
 
-   Espere `201`, o cabeçalho `Location` com a URL local do registro e um corpo com `amountCents: 3990`, `currency: "BRL"`, `simulated: true` e um `pixCode` iniciado por `SIMULATED_PIX_NOT_PAYABLE_`. São 3990 centavos, ou seja, R$ 39,90; o preço vem do catálogo do servidor. **`201` significa que a cobrança simulada foi criada, não que foi paga.**
+   Espere `201 Created`, um `id` local e o cabeçalho `Location` apontando para o registro. O corpo traz `amountCents: 3990`, `currency: "BRL"`, `simulated: true` e um código iniciado por `SIMULATED_PIX_NOT_PAYABLE_`. **A cobrança foi criada na simulação, não liquidada.**
 
-3. **Consulte.** Copie o `id` da resposta para `GET /api/v1/payments/{id}`. Espere `200` com o mesmo registro, lido do PostgreSQL.
+2. **Repita o POST** sem alterar a chave nem o corpo. Espere `200 OK` com o mesmo `id`, sem nova chamada ao provedor. Use esse ID em `GET /api/v1/payments/{id}` para consultar o detalhe persistido.
+3. **Encontre no histórico.** Em `GET /api/v1/payments`, filtre pelo `status` devolvido no POST, por exemplo `PENDING`. O mesmo `id` deve aparecer uma vez. Para avançar, envie `nextCursor` como `cursor` mantendo o filtro. `nextCursor: null` indica que não há outra página. O limite padrão é 20 itens, com máximo de 50.
 
-4. **Repita o POST** com a mesma chave e o mesmo corpo. Espere `200` com o registro existente: nada é enviado de novo ao provedor.
-
-5. **Encontre no histórico.** Em `GET /api/v1/payments`, escolha `status: PENDING` e envie. O `id` do passo 2 aparece uma única vez, apesar da repetição. A lista vem do PostgreSQL, do mais novo para o mais antigo. Para ver a próxima página, copie `nextCursor` para `cursor` e mantenha o mesmo `status`.
-
-   O histórico mostra o **estado atual** de cada registro, não as mudanças de estado nem a liquidação, e pode variar entre consultas. `UNKNOWN` é um estado a investigar, não prova de recusa.
-
-> **Cuidado ao compartilhar:** depois do Authorize, o cURL gerado pelo Swagger e os cabeçalhos da requisição contêm o token do operador. Não os inclua em capturas de tela, issues ou mensagens.
+O Swagger perde a autorização ao recarregar. Não compartilhe o cURL gerado depois de **Authorize**: ele pode conter o token de operador.
 
 ### Respostas de erro
 
@@ -87,37 +85,34 @@ O passo 2 precisa dos dois tokens configurados e faz uma chamada ao staging.
 | `404` | Pagamento ou produto inexistente. |
 | `409` | A chave já foi usada para outro produto. |
 | `413`, `415` | Corpo acima de 100 kB; charset ou `Content-Encoding` não suportado. O parser recusa antes de verificar a credencial. |
-| `502` | O provedor recusou a criação (registro `INTEGRATION_ERROR`) ou o resultado não pôde ser comprovado (registro `UNKNOWN`). |
-| `503` | **Configuração ausente na API**: token de operador (`Payment operations are temporarily unavailable`, bloqueia todo o acesso a pagamentos) ou token do gateway (`Payment creation is temporarily unavailable`, bloqueia só criações novas). Também ocorre se o banco não confirmar a operação. |
+| `502` | O provedor recusou a criação (registro `INTEGRATION_ERROR`) ou a API não conseguiu confirmar o resultado (registro `UNKNOWN`). |
+| `503` | A credencial de operador não está configurada corretamente no servidor, o gateway não está configurado para aceitar criações novas ou houve falha no banco. Se você já tentou criar a cobrança, preserve a chave ao consultar o resultado. |
 | `504` | O provedor não respondeu a tempo (registro `UNKNOWN`). |
 
-## Como o pagamento funciona
+## Decisões de projeto
 
-1. O guard valida a credencial do operador antes de qualquer acesso ao banco ou ao provedor.
-2. A API reserva a `Idempotency-Key` no PostgreSQL com o estado `CREATING`. Só a requisição que obteve a reserva chama o provedor, uma única vez.
-3. A resposta do staging é validada e gravada. O provedor simula a criação, mas não guarda a transação; por isso, **o PostgreSQL é a fonte das consultas**.
+**Consultar não deveria depender do gateway.** O staging simula a criação, mas não mantém um registro recuperável para esta integração. O PostgreSQL guarda o que a API conseguiu registrar; tanto a consulta por ID quanto o histórico leem só desse banco.
 
-Dois estados pedem atenção:
+**A chave precisa ser reservada antes do envio.** Uma restrição única e um `INSERT … ON CONFLICT DO NOTHING` escolhem a requisição que pode enviar a cobrança. A chamada HTTP não mantém uma transação de banco aberta. Repetir a chave com o mesmo produto retorna o registro; usar a mesma chave para outro produto devolve `409`. O `201` só sai depois de a API validar a resposta do gateway e confirmar a gravação.
 
-- `CREATING`: a chave foi reservada, mas o resultado ainda não foi gravado. Pode permanecer assim se a API for interrompida.
-- `UNKNOWN`: não foi possível comprovar o que aconteceu no provedor.
+**Timeout não é recusa.** Uma recusa confirmada vira `INTEGRATION_ERROR`; um resultado inconclusivo vira `UNKNOWN` se a gravação for confirmada. Se o processo parar antes, o registro pode ficar em `CREATING`. Em dúvida, repita com a **mesma chave**: gerar outra não prova que a primeira falhou. Não há reenvio automático nem garantia de execução exatamente uma vez no provedor.
 
-Depois de um `502`, um `504` ou uma resposta perdida, repita com a **mesma** chave para ler o que foi registrado. Trocar a chave cria outra cobrança, sem provar que a primeira falhou. Não há reenvio nem reconciliação automática.
+**O histórico mostra o estado atual.** A lista vem do mais novo para o mais antigo; o cursor guarda `createdAt` e `id`, que desempata cobranças criadas no mesmo horário. A consulta não busca código Pix, chave de idempotência nem ID do provedor. Não é uma trilha de mudanças de estado: um pagamento pode entrar ou sair do filtro entre páginas.
 
-## Stack e arquitetura
+### Onde isso está no código
 
 Node.js 24, TypeScript, NestJS 12, Prisma 7, PostgreSQL 17, Swagger/OpenAPI, Vitest e Docker Compose.
 
-O módulo de pagamentos fica em `src/payments`:
+O [serviço de pagamentos](src/payments/services/payments.service.ts) coordena o fluxo sem importar Prisma nem conhecer o formato do gateway. A composição do módulo liga os contratos às implementações:
 
 | Parte | Responsabilidade |
 | --- | --- |
 | [`payments.module.ts`](src/payments/payments.module.ts) | Composição: liga cada contrato à sua implementação |
 | [`controllers/`](src/payments/controllers/payments.controller.ts) | Rotas HTTP e documentação OpenAPI |
-| [`dtos/`](src/payments/dtos/payment.dto.ts) | Validação da entrada e formato da resposta |
+| DTOs de [criação e detalhe](src/payments/dtos/payment.dto.ts) e [histórico](src/payments/dtos/payment-history.dto.ts) | Validação da entrada e formato da resposta |
 | [`guards/`](src/payments/guards/payments-auth.guard.ts) | Credencial do operador |
 | [`services/`](src/payments/services/payments.service.ts) | Fluxo de criação, idempotência, estados e catálogo |
-| [`ports/`](src/payments/ports/payment-repository.port.ts) | Contratos de persistência e do gateway, usados pelo serviço |
+| Contratos de [persistência](src/payments/ports/payment-repository.port.ts) e [gateway](src/payments/ports/payment-gateway.port.ts) | Operações que o serviço precisa, sem depender dos adapters |
 | [`repositories/`](src/payments/repositories/prisma-payment.repository.ts) | Reserva e gravação no PostgreSQL com Prisma |
 | [`gateways/`](src/payments/gateways/juntos-se-faz.gateway.ts) | Chamada ao staging e validação da resposta |
 
@@ -125,17 +120,23 @@ As decisões de projeto, com alternativas e evidências, estão em [docs/fases/i
 
 ## Testes
 
-Requisitos: Node 24 e Docker. Os testes de banco usam um PostgreSQL descartável, separado do banco da aplicação; sem `TEST_DATABASE_URL`, eles são pulados. O gateway é substituído por um dublê controlado: a suíte não chama o staging.
+O Vitest verifica, entre outros casos, duas requisições concorrendo pela mesma chave, respostas ambíguas do provedor e páginas com empates de horário. A suíte não chama o staging: usa um gateway controlado. Os casos de persistência usam um PostgreSQL descartável e **são pulados sem `TEST_DATABASE_URL`**.
+
+Para rodar a suíte completa, use Node 24 e Docker. O exemplo é para Bash e pressupõe a porta local `55432` livre:
 
 ```bash
 npm ci
 
 docker run -d --rm --name pix-test-db -p 127.0.0.1:55432:5432 \
   -e POSTGRES_PASSWORD=pix_test_only -e POSTGRES_DB=pix_test postgres:17-alpine
-until docker exec pix-test-db pg_isready -h 127.0.0.1 -U postgres -d pix_test; do sleep 1; done
+docker exec pix-test-db pg_isready -h 127.0.0.1 -U postgres -d pix_test
+```
 
-export TEST_DATABASE_URL=postgresql://postgres:pix_test_only@127.0.0.1:55432/pix_test
-DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+Se o PostgreSQL ainda estiver iniciando, repita o `pg_isready`. Depois de obter `accepting connections`:
+
+```bash
+export TEST_DATABASE_URL='postgresql://postgres:pix_test_only@127.0.0.1:55432/pix_test'
+DATABASE_URL="$TEST_DATABASE_URL" npx --no-install prisma migrate deploy
 npm test
 
 npm run typecheck
@@ -147,13 +148,11 @@ docker stop pix-test-db
 
 ## Integração contínua
 
-O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda no GitHub Actions em pull requests para `main` e em pushes para `main`, com permissões somente de leitura, sem segredos e sem deploy. Ele sobe um PostgreSQL 17 descartável com credenciais fictícias e executa: `npm ci`, `prisma migrate deploy`, `npm run typecheck`, `npm run lint`, `npm test` e o build Docker dos alvos `api` e `migrate`. A etapa de testes falha se qualquer teste for pulado, para que os testes com PostgreSQL real não deixem de rodar em silêncio.
+O [workflow de CI](.github/workflows/ci.yml) roda em PRs para `main` e em pushes nessa branch. Instala as dependências, aplica a migração em PostgreSQL 17, roda typecheck, lint e testes, e constrói os alvos Docker `api` e `migrate`. Falha se houver testes pulados: uma CI verde sem os casos de banco não valida a reserva concorrente nem a paginação. O workflow não usa segredos do projeto, não publica imagens e não faz deploy.
 
-Para rodar localmente, siga a seção [Testes](#testes) e depois `docker build --target api .` e `docker build --target migrate .`. A API continua sendo executada localmente com `docker compose up --build -d`; não há hospedagem nem CD.
+## Por que a imagem da API ficou menor
 
-## Tamanho da imagem da API
-
-O estágio `api` instala só as dependências de produção com `npm ci --omit=dev --omit=optional`. Só `--omit=dev` mantém o Prisma CLI e o TypeScript: `@prisma/client` e `@nestjs/swagger` os declaram como *peers* opcionais, e o npm os marca como `devOptional` no lockfile. `--omit=optional` os remove, e nesta versão o único pacote de produção que sai junto é o `pg-cloudflare`, usado pelo `pg` só em Cloudflare Workers. O estágio `migrate` não muda e segue com o Prisma CLI.
+O Dockerfile já era multi-stage, mas `npm ci --omit=dev` ainda deixava Prisma CLI e TypeScript na imagem da API. O `npm explain` mostrou por quê: eles também entram como *peers* opcionais de dependências de produção. O estágio `api` passou a usar `--omit=dev --omit=optional`; `migrate` continua com o Prisma CLI. Além das ferramentas e suas árvores, saiu `pg-cloudflare`, que o `pg` carrega em Cloudflare Workers, não neste runtime.
 
 A opção `--omit=optional` vale para toda a árvore de dependências da API. Se uma mudança de dependências tornar necessário um pacote opcional em tempo de execução, reavalie essa opção e valide a imagem final com o Compose.
 
@@ -164,35 +163,23 @@ Medição local (amd64, Docker 29.10.1 com o builder clássico, mesma base `node
 | Antes (`2203ed6`) | 625.202.514 |
 | Depois | 347.387.248 |
 
-Redução de 277.815.266 bytes (44,4%). Para reproduzir, em cada versão do `Dockerfile`:
+Redução de **277.815.266 bytes (44,4%)**. São tamanhos locais de imagem, não de download. Para reproduzir, compare `2203ed6` e `b5bd95f` com a mesma base e builder:
 
 ```bash
 docker build --no-cache --target api -t pix-api:size .
 docker image inspect pix-api:size --format '{{.Size}}'
 ```
 
-## Limitações
+## O que fica fora
 
-- Cria cobranças simuladas; não confirma pagamento nem liquidação, e não recebe webhooks.
+- Não há API hospedada, Pix pagável, liquidação, webhooks ou reconciliação automática.
 - Um único token de operador dá acesso a todos os registros: não há usuários, papéis nem limite de requisições.
 - O histórico filtra só por estado e não tem índice próprio: serve ao volume desta demonstração. O catálogo tem um produto.
 - Registros em `CREATING` ou `UNKNOWN` exigem análise manual.
 - A porta fica restrita a `127.0.0.1`; a configuração não foi preparada para exposição na internet.
 
-## Uso de inteligência artificial
+## Uso de IA
 
-| Quem | Papel |
-| --- | --- |
-| **Hermes** | Apoio ao planejamento, à divisão das tarefas, à revisão de código e de evidências e à documentação |
-| **Claude Code** | Apoio à implementação, aos testes e às correções |
-| **Candidato** | Direção das decisões e execução das verificações reais no sandbox e no Swagger |
+Usei **Claude Code** na implementação e nos testes da base NestJS/Prisma, da integração com o staging, da idempotência, da autenticação, do histórico, do Docker e da CI. Usei **Hermes** para especificar as etapas, revisar código e logs e editar a documentação. A revisão comparou os contratos com o código e com os resultados dos testes em PostgreSQL descartável, typecheck, lint e builds.
 
-A assistência abrangeu a base da API e do Compose, a criação e a consulta de pagamentos com idempotência, a integração com o gateway, a autenticação do operador, o tratamento de erros, os testes e esta documentação.
-
-A validação combinou:
-
-- **Testes automatizados**, executados pelo Claude Code com PostgreSQL descartável e gateway controlado, além de typecheck, lint e build.
-- **Revisão** do código e dos registros de execução, separada da implementação e com apoio do Hermes.
-- **Verificação manual pelo candidato**: criação de um Pix simulado no staging pelo Swagger, consulta do mesmo registro após reiniciar a API e, depois, recusa sem credencial e acesso com ela.
-
-Os detalhes de cada verificação estão nos [registros por fase](docs/fases/index.md).
+Eu executei o fluxo no Swagger com o staging da Juntos Se Faz: criei um Pix simulado, recuperei um registro depois de reiniciar só a API, verifiquei a recusa sem token e, na versão com histórico, repeti o POST com a mesma chave e conferi que o ID apareceu uma única vez na lista. Os [registros por fase](docs/fases/index.md) documentam as verificações da entrega principal.
