@@ -16,8 +16,11 @@ import {
 } from '../ports/payment-gateway.port.js';
 import {
   PAYMENT_REPOSITORY,
+  type HistoryPosition,
+  type ListQuery,
   type PaymentRecord,
   type PaymentRepository,
+  type PaymentSummary,
 } from '../ports/payment-repository.port.js';
 
 export type CreateResult =
@@ -25,6 +28,12 @@ export type CreateResult =
   | { kind: 'created'; payment: PaymentRecord }
   /** The same intent was already recorded under this key; nothing was sent. */
   | { kind: 'replayed'; payment: PaymentRecord };
+
+export interface HistoryPage {
+  payments: PaymentSummary[];
+  /** Where the next page starts; null when there is none. */
+  next: HistoryPosition | null;
+}
 
 const storageUnavailable = (step = 'write') =>
   new ServiceUnavailableException(
@@ -76,6 +85,17 @@ export class PaymentsService {
     const payment = await this.acknowledged('read', () => this.records.findById(id));
     if (!payment) throw new NotFoundException('Payment not found');
     return payment;
+  }
+
+  /** Local records only: never contacts the gateway and never changes a payment. */
+  async list(query: Omit<ListQuery, 'take'> & { limit: number }): Promise<HistoryPage> {
+    const { status, after, limit } = query;
+    // One extra row tells whether another page exists, without a count.
+    const found = await this.acknowledged('read', () =>
+      this.records.list({ status, after, take: limit + 1 }),
+    );
+    const payments = found.slice(0, limit);
+    return { payments, next: found.length > limit ? payments[limit - 1]! : null };
   }
 
   private replay(existing: PaymentRecord, productId: string): CreateResult {

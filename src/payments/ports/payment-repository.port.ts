@@ -15,6 +15,22 @@ export interface PaymentRecord {
   updatedAt: Date;
 }
 
+/** What a listing reads: no Pix code either. */
+export type PaymentSummary = Omit<PaymentRecord, 'pixCode'>;
+
+/** A place in the history order: createdAt descending, then id descending. */
+export interface HistoryPosition {
+  createdAt: Date;
+  id: string;
+}
+
+export interface ListQuery {
+  status?: PaymentStatus;
+  /** Only payments strictly after this place; no payment needs to exist there. */
+  after?: HistoryPosition;
+  take: number;
+}
+
 export interface Reservation {
   idempotencyKey: string;
   productId: string;
@@ -35,6 +51,8 @@ export interface CreatedOutcome {
 export interface PaymentRepository {
   findById(id: string): Promise<PaymentRecord | null>;
   findByIdempotencyKey(idempotencyKey: string): Promise<PaymentRecord | null>;
+  /** At most `take` payments in history order, read live. */
+  list(query: ListQuery): Promise<PaymentSummary[]>;
   /** Atomically claims the key. Null means the key is already taken. */
   reserve(reservation: Reservation): Promise<PaymentRecord | null>;
   /** Records a validated creation, only if the payment is still CREATING. */

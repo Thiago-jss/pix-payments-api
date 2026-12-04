@@ -6,7 +6,7 @@ const PRODUCT_ID_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 const PRODUCT_ID_MAX = 64;
 export const IDEMPOTENCY_KEY_PATTERN = '^[A-Za-z0-9._:-]{1,128}$';
 
-const STATUSES = [
+export const STATUSES = [
   'CREATING',
   'PENDING',
   'APPROVED',

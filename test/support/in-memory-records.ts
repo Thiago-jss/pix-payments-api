@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type {
   CreatedOutcome,
+  ListQuery,
   PaymentRecord,
   PaymentRepository,
   Reservation,
 } from '../../src/payments/ports/payment-repository.port.js';
 
 type Row = PaymentRecord & { idempotencyKey: string; providerPaymentId: string | null };
+
+/** Both parts have a fixed width, so string order is (createdAt, id) order. */
+const position = (row: { createdAt: Date; id: string }) => row.createdAt.toISOString() + row.id;
 
 const publicView = ({ idempotencyKey, providerPaymentId, ...record }: Row) => {
   void idempotencyKey;
@@ -54,6 +58,17 @@ export class InMemoryRecords implements PaymentRepository {
     this.guard('findByIdempotencyKey');
     const row = this.rows.find((r) => r.idempotencyKey === key);
     return row ? publicView(row) : null;
+  }
+
+  /** Returns full records on purpose: the HTTP layer must project them itself. */
+  async list({ status, after, take }: ListQuery) {
+    this.guard('list');
+    return this.rows
+      .filter((r) => !status || r.status === status)
+      .filter((r) => !after || position(r) < position(after))
+      .sort((a, b) => (position(a) < position(b) ? 1 : -1))
+      .slice(0, take)
+      .map(publicView);
   }
 
   async reserve(reservation: Reservation) {

@@ -73,6 +73,11 @@ export function getPayment(url: string, id: string, auth: string | null = OPERAT
   return fetch(`${url}/api/v1/payments/${id}`, { headers: authHeaders(auth) });
 }
 
+/** `query` is sent exactly as written, including its leading "?". */
+export function listPayments(url: string, query = '', auth: string | null = OPERATOR_TOKEN) {
+  return fetch(`${url}/api/v1/payments${query}`, { headers: authHeaders(auth) });
+}
+
 /** Captures every log line the app writes, for asserting what never reaches the logs. */
 export class CapturingLogger implements LoggerService {
   readonly lines: string[] = [];

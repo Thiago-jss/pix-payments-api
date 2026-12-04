@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaPaymentRepository } from '../src/payments/repositories/prisma-payment.repository.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
-import { getPayment, postPayment, startApp, type TestApp } from './support/app.js';
+import { getPayment, listPayments, postPayment, startApp, type TestApp } from './support/app.js';
 import {
   ControlledGateway,
   createdOutcome,
@@ -201,6 +201,137 @@ describe.skipIf(!url)('payments against real PostgreSQL', () => {
     expect(replay.status).toBe(200);
     expect((await replay.json()).status).toBe('CREATING');
     expect(gateway.calls).toHaveLength(1);
+  });
+
+  describe('payment history', () => {
+    type Status = 'PENDING' | 'UNKNOWN';
+    interface Fixture {
+      id: string;
+      status: Status;
+      createdAt: Date;
+    }
+    interface Item {
+      id: string;
+      status: string;
+      createdAt: string;
+    }
+
+    // Far-future timestamps put this run's fixtures ahead of any other row in the table.
+    let base: number;
+    beforeEach(() => {
+      base = Date.UTC(2199, 0, 1) + Math.floor(Math.random() * 1e10);
+    });
+
+    const insert = async (offsetMs: number, status: Status): Promise<Fixture> => {
+      const row = { id: randomUUID(), status, createdAt: new Date(base + offsetMs) };
+      await db.$executeRaw`
+        INSERT INTO payments (id, product_id, amount_cents, status, idempotency_key, created_at)
+        VALUES (${row.id}::uuid, 'digital-guide', 3990, ${status}::"PaymentStatus",
+          ${ownKey(`history-${row.id}`)}, ${row.createdAt})`;
+      return row;
+    };
+
+    /** createdAt DESC, then id DESC. */
+    const newestFirst = (rows: Fixture[]) =>
+      [...rows]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+        .map((r) => r.id);
+
+    const page = async (baseUrl: string, query: Record<string, string>) => {
+      const response = await listPayments(baseUrl, `?${new URLSearchParams(query)}`);
+      expect(response.status).toBe(200);
+      return (await response.json()) as { items: Item[]; nextCursor: string | null };
+    };
+
+    /** Follows nextCursor until `since` is passed; older rows may belong to someone else. */
+    const walk = async (baseUrl: string, query: Record<string, string>, since: Date, cursor?: string | null) => {
+      const items: Item[] = [];
+      for (;;) {
+        const next = await page(baseUrl, { ...query, ...(cursor ? { cursor } : {}) });
+        const recent = next.items.filter((i) => new Date(i.createdAt) >= since);
+        items.push(...recent);
+        cursor = next.nextCursor;
+        if (!cursor || recent.length < next.items.length) return items;
+      }
+    };
+
+    /** Seven rows; offsets 10 and 30 are shared by several rows, so ties cross page edges. */
+    const seven = async () => {
+      const rows: Fixture[] = [];
+      for (const [offset, status] of [
+        [30, 'PENDING'], [10, 'UNKNOWN'], [20, 'PENDING'], [10, 'PENDING'],
+        [30, 'UNKNOWN'], [10, 'UNKNOWN'], [30, 'PENDING'],
+      ] as const) {
+        rows.push(await insert(offset, status));
+      }
+      return rows;
+    };
+
+    it.each(['1', '2', '3', '50'])(
+      'lists newest first, ties by id, with no gap or duplicate at limit %s',
+      async (limit) => {
+        const rows = await seven();
+        const items = await walk(await boot(), { limit }, new Date(base));
+        expect(items.map((i) => i.id)).toEqual(newestFirst(rows));
+        expect(gateway.calls).toHaveLength(0);
+      },
+    );
+
+    it.each(['PENDING', 'UNKNOWN'] as const)('filters by %s across pages', async (status) => {
+      const rows = await seven();
+      const items = await walk(await boot(), { status, limit: '2' }, new Date(base));
+      expect(items.map((i) => i.id)).toEqual(newestFirst(rows.filter((r) => r.status === status)));
+      expect(new Set(items.map((i) => i.status))).toEqual(new Set([status]));
+    });
+
+    it('does not displace later results when a newer record arrives between pages', async () => {
+      const rows = await seven();
+      const url = await boot();
+      const first = await page(url, { limit: '3' });
+      const newer = await insert(60_000, 'PENDING');
+      const rest = await walk(url, { limit: '3' }, new Date(base), first.nextCursor);
+      expect([...first.items, ...rest].map((i) => i.id)).toEqual(newestFirst(rows));
+      expect((await page(url, { limit: '1' })).items[0]!.id).toBe(newer.id);
+    });
+
+    it.each(['leaves the filter', 'is deleted'])('continues correctly when the anchor row %s', async (change) => {
+      const rows = (await seven()).filter((r) => r.status === 'PENDING');
+      const url = await boot();
+      const first = await page(url, { status: 'PENDING', limit: '2' });
+      const anchor = first.items[1]!.id;
+      if (change === 'is deleted') await db.$executeRaw`DELETE FROM payments WHERE id = ${anchor}::uuid`;
+      else await db.$executeRaw`UPDATE payments SET status = 'APPROVED' WHERE id = ${anchor}::uuid`;
+      const rest = await walk(url, { status: 'PENDING', limit: '2' }, new Date(base), first.nextCursor);
+      expect([...first.items, ...rest].map((i) => i.id)).toEqual(newestFirst(rows));
+    });
+
+    it('shows a created and replayed payment once, without another dispatch', async () => {
+      const key = ownKey('history-replay');
+      const url = await boot();
+      const created = await (await postPayment(url, BODY, key)).json();
+      expect((await postPayment(url, BODY, key)).status).toBe(200);
+      const items = await walk(url, { status: 'PENDING' }, new Date(created.createdAt));
+      const { pixCode, ...summary } = created;
+      expect(pixCode).toMatch(/^SIMULATED_PIX_NOT_PAYABLE_/);
+      expect(items.filter((i) => i.id === created.id)).toEqual([summary]);
+      expect(await ownedRows()).toHaveLength(1);
+      expect(gateway.calls).toHaveLength(1);
+    });
+
+    it('accepts the oldest and newest timestamps a cursor can carry', async () => {
+      const url = await boot();
+      for (const at of ['0001-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z']) {
+        await page(url, { limit: '1', cursor: Buffer.from(`${at}|${randomUUID()}|`).toString('base64url') });
+      }
+    });
+
+    it('selects only the summary columns', async () => {
+      await insert(0, 'PENDING');
+      const [row] = await new PrismaPaymentRepository(db).list({ take: 1 });
+      expect(Object.keys(row!).sort()).toEqual(
+        ['amountCents', 'createdAt', 'currency', 'id', 'productId', 'status', 'updatedAt'],
+      );
+    });
   });
 
   describe('PrismaPaymentRepository', () => {

@@ -26,6 +26,7 @@ import {
   ApiOperation,
   ApiParam,
   ApiPayloadTooLargeResponse,
+  ApiQuery,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -33,12 +34,22 @@ import {
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
+  CURSOR_MAX,
+  encodeCursor,
+  LIMIT_DEFAULT,
+  LIMIT_MAX,
+  parseHistoryQuery,
+  PaymentHistoryDto,
+  toPaymentSummary,
+} from '../dtos/payment-history.dto.js';
+import {
   CreatePaymentDto,
   ErrorResponseDto,
   IDEMPOTENCY_KEY_PATTERN,
   parseCreatePaymentBody,
   parseIdempotencyKey,
   PaymentResponseDto,
+  STATUSES,
   toPaymentResponse,
 } from '../dtos/payment.dto.js';
 import { BEARER_CHALLENGE, OPERATOR_SECURITY, PaymentsAuthGuard } from '../guards/payments-auth.guard.js';
@@ -58,6 +69,20 @@ const example = (status: string, pixCode: string | null) => ({
   updatedAt: '2026-01-01T12:00:01.000Z',
 });
 const EXAMPLE_PIX = 'SIMULATED_PIX_NOT_PAYABLE_payments_0123456789abcdef';
+const listed = (status: (typeof STATUSES)[number]) =>
+  toPaymentSummary({
+    id: EXAMPLE_ID,
+    productId: 'digital-guide',
+    amountCents: 3990,
+    currency: 'BRL',
+    status,
+    createdAt: new Date('2026-01-01T12:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T12:00:01.000Z'),
+  });
+const EXAMPLE_CURSOR = encodeCursor(
+  { createdAt: new Date('2026-01-01T12:00:00.000Z'), id: EXAMPLE_ID },
+  undefined,
+);
 const error = (statusCode: number, err: string, message: string) => ({
   type: ErrorResponseDto,
   example: { statusCode, message, error: err },
@@ -189,6 +214,68 @@ export class PaymentsController {
       response.status(HttpStatus.OK);
     }
     return toPaymentResponse(result.payment);
+  }
+
+  @Get()
+  @ApiOperation({
+    summary: 'List recorded payments from the local database, newest first',
+    description:
+      'Current state of each record, read live: not a snapshot, an audit trail of status changes ' +
+      'or proof of settlement. A payment can enter or leave a status filter between pages. ' +
+      'The provider is never contacted.',
+  })
+  // No examples on these: Swagger UI would send them as prefilled values.
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'Only payments currently in this status. UNKNOWN needs inspection; it is not a rejection.',
+    schema: { type: 'string', enum: [...STATUSES] },
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Page size',
+    schema: { type: 'integer', minimum: 1, maximum: LIMIT_MAX, default: LIMIT_DEFAULT },
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    description: 'nextCursor from the previous page, sent with the same status filter. Opaque.',
+    schema: { type: 'string', minLength: 1, maxLength: CURSOR_MAX },
+  })
+  @ApiOkResponse({
+    description: 'One page, possibly empty',
+    type: PaymentHistoryDto,
+    examples: {
+      page: {
+        summary: 'More pages follow',
+        value: { items: [listed('PENDING')], nextCursor: EXAMPLE_CURSOR },
+      },
+      last: {
+        summary: 'Last page, with an outcome to inspect',
+        value: { items: [listed('UNKNOWN')], nextCursor: null },
+      },
+      empty: { summary: 'Nothing matches', value: { items: [], nextCursor: null } },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Unknown, repeated, malformed or out-of-range query parameter, or a cursor issued for ' +
+      'another status filter',
+    ...error(400, 'Bad Request', `limit must be an integer from 1 to ${LIMIT_MAX}`),
+  })
+  @ApiUnauthorizedResponse(unauthorized)
+  @ApiServiceUnavailableResponse({
+    description: AUTH_UNAVAILABLE + 'Otherwise: storage unavailable.',
+    ...error(503, 'Service Unavailable', 'Payment storage is temporarily unavailable'),
+  })
+  async list(@Req() request: Request): Promise<PaymentHistoryDto> {
+    const query = parseHistoryQuery(request.originalUrl);
+    const { payments, next } = await this.payments.list(query);
+    return {
+      items: payments.map(toPaymentSummary),
+      nextCursor: next && encodeCursor(next, query.status),
+    };
   }
 
   @Get(':id')

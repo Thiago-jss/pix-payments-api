@@ -72,13 +72,17 @@ O passo 2 precisa dos dois tokens configurados e faz uma chamada ao staging.
 
 4. **Repita o POST** com a mesma chave e o mesmo corpo. Espere `200` com o registro existente: nada é enviado de novo ao provedor.
 
+5. **Encontre no histórico.** Em `GET /api/v1/payments`, escolha `status: PENDING` e envie. O `id` do passo 2 aparece uma única vez, apesar da repetição. A lista vem do PostgreSQL, do mais novo para o mais antigo. Para ver a próxima página, copie `nextCursor` para `cursor` e mantenha o mesmo `status`.
+
+   O histórico mostra o **estado atual** de cada registro, não as mudanças de estado nem a liquidação, e pode variar entre consultas. `UNKNOWN` é um estado a investigar, não prova de recusa.
+
 > **Cuidado ao compartilhar:** depois do Authorize, o cURL gerado pelo Swagger e os cabeçalhos da requisição contêm o token do operador. Não os inclua em capturas de tela, issues ou mensagens.
 
 ### Respostas de erro
 
 | Status | O que significa |
 | --- | --- |
-| `400` | JSON malformado, corpo inválido, `Idempotency-Key` ausente ou inválida, ou ID que não é UUID. |
+| `400` | JSON malformado, corpo inválido, `Idempotency-Key` ausente ou inválida, ID que não é UUID, ou filtro, limite ou cursor inválido no histórico. |
 | `401` | Credencial de operador ausente ou incorreta **na requisição**. |
 | `404` | Pagamento ou produto inexistente. |
 | `409` | A chave já foi usada para outro produto. |
@@ -145,7 +149,7 @@ docker stop pix-test-db
 
 - Cria cobranças simuladas; não confirma pagamento nem liquidação, e não recebe webhooks.
 - Um único token de operador dá acesso a todos os registros: não há usuários, papéis nem limite de requisições.
-- Não há listagem de pagamentos, só consulta por ID. O catálogo tem um produto.
+- O histórico filtra só por estado e não tem índice próprio: serve ao volume desta demonstração. O catálogo tem um produto.
 - Registros em `CREATING` ou `UNKNOWN` exigem análise manual.
 - A porta fica restrita a `127.0.0.1`; a configuração não foi preparada para exposição na internet.
 

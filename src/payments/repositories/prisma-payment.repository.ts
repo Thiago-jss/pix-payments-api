@@ -3,21 +3,24 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type {
   CreatedOutcome,
+  ListQuery,
   PaymentRecord,
   PaymentRepository,
+  PaymentSummary,
   Reservation,
 } from '../ports/payment-repository.port.js';
 
-const SELECT = {
+const SUMMARY_SELECT = {
   id: true,
   productId: true,
   amountCents: true,
   currency: true,
   status: true,
-  pixCode: true,
   createdAt: true,
   updatedAt: true,
 } as const;
+
+const SELECT = { ...SUMMARY_SELECT, pixCode: true } as const;
 
 const RETURNING = Prisma.sql`
   RETURNING id::text AS "id", product_id AS "productId", amount_cents AS "amountCents",
@@ -38,6 +41,23 @@ export class PrismaPaymentRepository implements PaymentRepository {
 
   findByIdempotencyKey(idempotencyKey: string): Promise<PaymentRecord | null> {
     return this.prisma.payment.findUnique({ where: { idempotencyKey }, select: SELECT });
+  }
+
+  list({ status, after, take }: ListQuery): Promise<PaymentSummary[]> {
+    return this.prisma.payment.findMany({
+      where: {
+        status,
+        ...(after && {
+          OR: [
+            { createdAt: { lt: after.createdAt } },
+            { createdAt: after.createdAt, id: { lt: after.id } },
+          ],
+        }),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
+      select: SUMMARY_SELECT,
+    });
   }
 
   /**
