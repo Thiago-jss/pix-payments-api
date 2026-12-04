@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_fixture_only
+          POSTGRES_DB: ci_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci_user -d ci_db"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Fixture-only credentials for the job-owned, disposable service above.
+      DATABASE_URL: postgresql://ci_user:ci_fixture_only@127.0.0.1:5432/ci_db
+      TEST_DATABASE_URL: postgresql://ci_user:ci_fixture_only@127.0.0.1:5432/ci_db
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply migrations
+        run: npx --no-install prisma migrate deploy
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
+
+      # Fail closed: the real-PostgreSQL specs use describe.skipIf, so a missing
+      # TEST_DATABASE_URL would otherwise pass silently with skipped tests.
+      - name: Require zero skipped tests
+        run: |
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            console.log(`passed=${r.numPassedTests} failed=${r.numFailedTests} skipped/pending=${r.numPendingTests} todo=${r.numTodoTests}`);
+            if (!r.success || r.numPassedTests === 0 || r.numFailedTests !== 0 || r.numPendingTests !== 0 || r.numTodoTests !== 0) process.exit(1);
+          ' "$RUNNER_TEMP/vitest.json"
+
+      - name: Build api image
+        run: docker build --target api --tag pix-payments-api:ci-api .
+
+      - name: Build migrate image
+        run: docker build --target migrate --tag pix-payments-api:ci-migrate .

@@ -1,0 +1,37 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PaymentStatus {
+  CREATING
+  PENDING
+  APPROVED
+  DECLINED
+  FAILED
+  INTEGRATION_ERROR
+  UNKNOWN
+}
+
+// CHECK constraints (amount_cents > 0, currency = 'BRL') live in the migration SQL,
+// because the Prisma schema cannot express them.
+model Payment {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId         String        @map("product_id")
+  amountCents       Int           @map("amount_cents")
+  currency          String        @default("BRL") @db.Char(3)
+  status            PaymentStatus
+  idempotencyKey    String        @unique @map("idempotency_key")
+  providerPaymentId String?       @unique @map("provider_payment_id")
+  pixCode           String?       @map("pix_code")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("payments")
+}
